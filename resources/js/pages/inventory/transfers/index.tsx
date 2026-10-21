@@ -38,6 +38,8 @@ interface Transfer {
     items_count?: number
     /** Em trânsito mas já com alguma coisa recebida ou resolvida. */
     is_partial?: boolean
+    /** Dias desde o envio (só em trânsito), calculados no servidor. */
+    days_in_transit?: number | null
 }
 
 interface PaginatedTransfers {
@@ -57,6 +59,8 @@ interface IndexProps {
     transfers: PaginatedTransfers
     filters: Filters
     can: { transfer: boolean; receive: boolean }
+    /** A partir de quantos dias em trânsito uma transferência se considera atrasada. */
+    transit_alert_days: number
 }
 
 // ─── Status Badge ─────────────────────────────────────────────────────────────
@@ -110,7 +114,14 @@ function TransferStatusBadge({ status, partial = false }: { status: Transfer['st
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
-export default function Index({ transfers, filters, can }: IndexProps) {
+export default function Index({ transfers, filters, can, transit_alert_days }: IndexProps) {
+    // Receber tudo o que falta, de uma vez, sem abrir a transferência (a confirmação evita um clique por engano)
+    const receiveAll = (t: Transfer) => {
+        if (window.confirm('Receber tudo o que falta da transferência #' + t.id + ' em ' + t.to_warehouse.name + '?')) {
+            router.post('/inventory/transfers/' + t.id + '/receive', {}, { preserveScroll: true })
+        }
+    }
+
     const [search, setSearch] = useState(filters?.search || '')
     const [status, setStatus] = useState(filters?.status || 'all')
 
@@ -309,6 +320,15 @@ return
                                         {/* ESTADO */}
                                         <td className="px-4 py-3">
                                             <TransferStatusBadge status={t.status} partial={!!t.is_partial} />
+                                            {t.status === 'in_transit' && t.days_in_transit !== null && t.days_in_transit !== undefined && (
+                                                <p className={cn(
+                                                    'mt-1 text-[11px]',
+                                                    t.days_in_transit >= transit_alert_days ? 'font-medium text-amber-600 dark:text-amber-400' : 'text-slate-400',
+                                                )}>
+                                                    há {t.days_in_transit} {t.days_in_transit === 1 ? 'dia' : 'dias'}
+                                                    {t.days_in_transit >= transit_alert_days && ' · atrasada'}
+                                                </p>
+                                            )}
                                         </td>
 
                                         {/* TOTAL ITENS */}
@@ -336,6 +356,27 @@ return
                                                     >
                                                         Aprovar
                                                     </Link>
+                                                )}
+
+                                                {can.receive && t.status === 'in_transit' && (
+                                                    t.is_partial ? (
+                                                        <Link
+                                                            href={`/inventory/transfers/${t.id}`}
+                                                            className="inline-flex items-center whitespace-nowrap gap-1.5 h-7 px-2.5 text-[11px] font-medium bg-indigo-50 border border-indigo-200 text-indigo-600 rounded-[4px] hover:bg-indigo-100 transition-colors dark:bg-indigo-500/10 dark:border-indigo-500/30 dark:text-indigo-400"
+                                                        >
+                                                            <Truck className="h-3 w-3" />
+                                                            Receber o resto
+                                                        </Link>
+                                                    ) : (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => receiveAll(t)}
+                                                            className="inline-flex items-center whitespace-nowrap gap-1.5 h-7 px-2.5 text-[11px] font-medium bg-[#2DB8A0]/10 border border-[#2DB8A0]/30 text-[#2DB8A0] rounded-[4px] hover:bg-[#2DB8A0]/20 transition-colors"
+                                                        >
+                                                            <PackageCheck className="h-3 w-3" />
+                                                            Receber tudo
+                                                        </button>
+                                                    )
                                                 )}
 
                                                 {can.transfer && t.status === 'approved' && (

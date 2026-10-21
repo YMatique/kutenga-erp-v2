@@ -43,6 +43,8 @@ interface Transfer {
     status: 'pending' | 'approved' | 'in_transit' | 'completed' | 'cancelled'
     shipped_at?: string | null
     received_at?: string | null
+    /** Dias desde o envio (só em trânsito), calculados no servidor. */
+    days_in_transit?: number | null
     from_warehouse: Warehouse
     to_warehouse: Warehouse
     items: TransferItem[]
@@ -51,6 +53,8 @@ interface Transfer {
 interface ShowProps {
     transfer: Transfer
     can: { transfer: boolean; receive: boolean }
+    /** A partir de quantos dias em trânsito uma transferência se considera atrasada. */
+    transit_alert_days: number
 }
 
 function StatusBadge({ status, partial = false }: { status: Transfer['status']; partial?: boolean }) {
@@ -74,7 +78,7 @@ function StatusBadge({ status, partial = false }: { status: Transfer['status']; 
 const formatMoment = (value?: string | null) =>
     value ? new Date(value).toLocaleString('pt-MZ', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : null
 
-export default function Show({ transfer, can }: ShowProps) {
+export default function Show({ transfer, can, transit_alert_days }: ShowProps) {
     const inProgress = ['pending', 'approved'].includes(transfer.status)
     const inTransit = transfer.status === 'in_transit'
     const hasReceipt = transfer.items?.some((i) => i.received_quantity !== null && i.received_quantity !== undefined)
@@ -120,6 +124,10 @@ export default function Show({ transfer, can }: ShowProps) {
         )
     }
 
+    // Há quantos dias vai a caminho (só enquanto está em trânsito) e se já passou do limite
+    const daysOnTheWay = inTransit ? (transfer.days_in_transit ?? null) : null
+    const delayed = daysOnTheWay !== null && daysOnTheWay >= transit_alert_days
+
     const shippedAt = formatMoment(transfer.shipped_at)
     const receivedAt = formatMoment(transfer.received_at)
     const totalItems = transfer.items?.length || 0
@@ -155,6 +163,11 @@ export default function Show({ transfer, can }: ShowProps) {
                                 {shippedAt && <>Enviada em {shippedAt}</>}
                                 {shippedAt && receivedAt && ' · '}
                                 {receivedAt && <>Recebida em {receivedAt}</>}
+                                {daysOnTheWay !== null && (
+                                    <span className={delayed ? 'ml-2 font-medium text-amber-600 dark:text-amber-400' : 'ml-2'}>
+                                        · em trânsito há {daysOnTheWay} {daysOnTheWay === 1 ? 'dia' : 'dias'}{delayed && ' (atrasada)'}
+                                    </span>
+                                )}
                             </p>
                         )}
                     </div>

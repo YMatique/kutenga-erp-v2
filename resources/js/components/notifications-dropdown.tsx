@@ -53,6 +53,8 @@ export function NotificationsDropdown({ notifications }: { notifications: Notifi
             case 'document_cancelled':
                 return <Ban className="h-4 w-4 text-red-500" />;
             case 'transfer_discrepancy':
+            case 'transfer_partial':
+            case 'transfer_overdue':
                 return <Truck className="h-4 w-4 text-amber-500" />;
             default:
                 return <Bell className="h-4 w-4 text-blue-500" />;

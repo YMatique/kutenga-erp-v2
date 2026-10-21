@@ -75,6 +75,8 @@ export default function NotificationsIndex({ systemNotifications, filter }: Prop
             case 'document_cancelled':
                 return <Ban className="h-5 w-5 text-red-500" />;
             case 'transfer_discrepancy':
+            case 'transfer_partial':
+            case 'transfer_overdue':
                 return <Truck className="h-5 w-5 text-amber-500" />;
             default:
                 return <Bell className="h-5 w-5 text-blue-500" />;

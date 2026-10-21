@@ -65,7 +65,7 @@ export default function InventoryDashboard() {
     const workQueue = [
         { count: queue.transfers_pending, label: 'Transferências por aprovar', hint: 'pendentes', href: '/inventory/transfers?status=pending' },
         { count: queue.transfers_approved, label: 'Transferências por concluir', hint: 'com stock reservado', href: '/inventory/transfers?status=approved' },
-        { count: queue.transfers_in_transit, label: 'Transferências em trânsito', hint: 'a caminho do destino', href: '/inventory/transfers?status=in_transit' },
+        { count: queue.transfers_in_transit, label: 'Transferências em trânsito', hint: Number(queue.transfers_delayed) > 0 ? queue.transfers_delayed + ' há mais de ' + queue.transit_alert_days + ' dias' : 'a caminho do destino', href: '/inventory/transfers?status=in_transit', warn: Number(queue.transfers_delayed) > 0 },
         { count: queue.adjustments_draft, label: 'Ajustes por concluir', hint: 'em rascunho', href: '/inventory/adjustments?status=draft' },
         { count: queue.closings_open, label: 'Fechos em contagem', hint: 'inventário em curso', href: '/inventory/closings?status=draft' },
     ].filter((item) => Number(item.count) > 0);
@@ -205,12 +205,12 @@ export default function InventoryDashboard() {
                                 <Link
                                     key={item.href}
                                     href={item.href}
-                                    className="flex items-center gap-4 rounded-[4px] border border-border bg-card px-5 py-3 shadow-xs transition-colors hover:border-[#2DB8A0]/50"
+                                    className={'flex items-center gap-4 rounded-[4px] border bg-card px-5 py-3 shadow-xs transition-colors hover:border-[#2DB8A0]/50 ' + (item.warn ? 'border-amber-400/60' : 'border-border')}
                                 >
                                     <span className="text-[26px] font-bold leading-none text-foreground">{item.count}</span>
                                     <span className="min-w-0">
                                         <span className="block text-sm font-medium text-foreground truncate">{item.label}</span>
-                                        <span className="block text-xs text-muted-foreground">{item.hint}</span>
+                                        <span className={'block text-xs ' + (item.warn ? 'font-medium text-amber-600 dark:text-amber-400' : 'text-muted-foreground')}>{item.hint}</span>
                                     </span>
                                 </Link>
                             ))}
