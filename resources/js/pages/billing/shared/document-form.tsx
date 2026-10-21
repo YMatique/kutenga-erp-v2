@@ -71,6 +71,7 @@ interface DBDocument {
     due_date: string;
     notes: string | null;
     referenced_document_id: number | null;
+    returns_stock?: boolean;
     items: DBItem[];
 }
 
@@ -85,6 +86,8 @@ interface Props {
     method: 'post' | 'put';
     cancelRoute: string;
     invoices?: any[];
+    /** Notas de crédito: quanto já foi devolvido de cada produto, por fatura (id da fatura → id do produto → quantidade). */
+    returned?: Record<string, Record<string, number>>;
 }
 
 const TYPE_LABELS: Record<string, string> = {
@@ -95,6 +98,38 @@ const TYPE_LABELS: Record<string, string> = {
     ND: 'Nota de Débito',
     GR: 'Guia de Remessa',
 };
+
+/**
+ * Máximo de uma linha de nota de crédito: o que a fatura tem; numa devolução de mercadoria, só o que
+ * ainda não foi devolvido desse produto por outras notas emitidas.
+ */
+function maxCreditQuantity(invoice: any, index: number, isReturn: boolean, returned?: Props['returned']): number | undefined {
+    const line = invoice?.items?.[index];
+
+    if (!line) {
+        return undefined;
+    }
+
+    const invoiced = parseFloat(line.quantity);
+
+    if (!isReturn || !line.product_id) {
+        return invoiced;
+    }
+
+    const sold = invoice.items
+        .filter((i: any) => i.product_id === line.product_id)
+        .reduce((sum: number, i: any) => sum + parseFloat(i.quantity), 0);
+    const left = sold - (returned?.[invoice.id]?.[line.product_id] ?? 0);
+
+    return Math.max(0, Math.min(invoiced, Math.round(left * 1000) / 1000));
+}
+
+/** Taxa de IVA de uma linha gravada; 16% só quando não vem nenhuma (um 0% de isento é uma taxa válida). */
+function taxRateOf(value: string | number | null | undefined): number {
+    const rate = parseFloat(String(value));
+
+    return Number.isNaN(rate) ? 16 : rate;
+}
 
 function today(): string {
     return new Date().toISOString().split('T')[0];
@@ -197,7 +232,7 @@ return;
                     }} />
                 {type === 'NC' && maxQuantity !== undefined && (
                     <div className="text-[10px] text-zinc-400 dark:text-zinc-500 text-right font-medium">
-                        Máx: {maxQuantity}
+                        {maxQuantity > 0 ? `Máx: ${maxQuantity}` : 'Já devolvido'}
                     </div>
                 )}
             </td>
@@ -234,7 +269,7 @@ return;
     );
 }
 
-export default function DocumentForm({ customers, products, series, type, document, submitRoute, method, cancelRoute, invoices }: Props) {
+export default function DocumentForm({ customers, products, series, type, document, submitRoute, method, cancelRoute, invoices, returned }: Props) {
     const { data, setData, submit, processing, errors } = useForm({
         customer_id: document?.customer_id?.toString() ?? '',
         customer_name: document?.customer_name ?? '',
@@ -248,6 +283,7 @@ export default function DocumentForm({ customers, products, series, type, docume
         due_date: document?.due_date ?? addDays(today(), 30),
         notes: document?.notes ?? '',
         referenced_document_id: document?.referenced_document_id?.toString() ?? '',
+        returns_stock: document?.returns_stock ?? false,
         items: document?.items?.map(item => ({
             product_id: item.product_id?.toString() ?? '',
             product_name: item.product_name,
@@ -255,7 +291,7 @@ export default function DocumentForm({ customers, products, series, type, docume
             product_barcode: item.product_barcode ?? '',
             quantity: parseFloat(item.quantity) || 1,
             unit_price: parseFloat(item.unit_price) || 0,
-            tax_rate: parseFloat(item.tax_rate) || 16,
+            tax_rate: taxRateOf(item.tax_rate),
             discount_percent: parseFloat(item.discount_percent) || 0,
         })) ?? [] as DocumentItem[],
     });
@@ -276,21 +312,24 @@ export default function DocumentForm({ customers, products, series, type, docume
                 customer_phone: inv.customer_phone ?? '',
                 customer_email: inv.customer_email ?? '',
                 customer_address: inv.customer_address ?? '',
-                items: inv.items.map((item: any) => ({
+                items: inv.items.map((item: any, index: number) => ({
                     product_id: item.product_id?.toString() ?? '',
                     product_name: item.product_name,
                     product_sku: item.product_sku ?? '',
                     product_barcode: item.product_barcode ?? '',
-                    quantity: parseFloat(item.quantity) || 1,
+                    quantity: type === 'NC' && prev.returns_stock
+                        ? maxCreditQuantity(inv, index, true, returned) ?? 0
+                        : parseFloat(item.quantity) || 1,
                     unit_price: parseFloat(item.unit_price) || 0,
-                    tax_rate: parseFloat(item.tax_rate) || 16,
+                    tax_rate: taxRateOf(item.tax_rate),
                     discount_percent: parseFloat(item.discount_percent) || 0,
                 })),
             }));
-        } else {
+        } else if (invoiceId) {
+            // O <select> escondido do Radix chama isto com '' enquanto as opções ainda não existem: não apagar a fatura
             setData('referenced_document_id', invoiceId);
         }
-    }, [invoices, setData]);
+    }, [invoices, returned, type, setData]);
 
     useEffect(() => {
         const params = new URLSearchParams(window.location.search);
@@ -304,6 +343,23 @@ export default function DocumentForm({ customers, products, series, type, docume
     const refInvoice = useMemo(() => {
         return invoices?.find((i) => i.id.toString() === data.referenced_document_id);
     }, [invoices, data.referenced_document_id]);
+
+    const maxQuantityFor = (index: number, isReturn: boolean): number | undefined =>
+        type === 'NC' ? maxCreditQuantity(refInvoice, index, isReturn, returned) : undefined;
+
+    const setReturnsStock = (isReturn: boolean) => {
+        setData((prev) => ({
+            ...prev,
+            returns_stock: isReturn,
+            items: isReturn
+                ? prev.items.map((item, index) => {
+                    const max = maxQuantityFor(index, true);
+
+                    return max !== undefined && item.quantity > max ? { ...item, quantity: max } : item;
+                })
+                : prev.items,
+        }));
+    };
 
     const isCustomerDisabled = !!data.referenced_document_id && (type === 'NC' || type === 'ND');
 
@@ -432,6 +488,37 @@ export default function DocumentForm({ customers, products, series, type, docume
                                             ))}
                                         </SelectContent>
                                     </Select>
+                                </div>
+                            )}
+                            {type === 'NC' && (
+                                <div className="space-y-1.5">
+                                    <Label className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                                        O que corrige esta nota?
+                                    </Label>
+                                    <div role="radiogroup" aria-label="Tipo de nota de crédito" className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                        {[
+                                            { value: false, title: 'Correção financeira', hint: 'Acerta só o valor (preço, desconto, erro). O stock não é alterado.' },
+                                            { value: true, title: 'Devolução de mercadoria', hint: 'O cliente devolve os produtos. O stock volta ao armazém que escolher ao emitir.' },
+                                        ].map((option) => {
+                                            const selected = data.returns_stock === option.value;
+
+                                            return (
+                                                <button
+                                                    key={option.title}
+                                                    type="button"
+                                                    role="radio"
+                                                    aria-checked={selected}
+                                                    onClick={() => setReturnsStock(option.value)}
+                                                    className={`rounded-lg border p-3 text-left transition-colors ${selected
+                                                        ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
+                                                        : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800/50'}`}
+                                                >
+                                                    <span className="block text-sm font-medium text-zinc-800 dark:text-zinc-200">{option.title}</span>
+                                                    <span className="block text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">{option.hint}</span>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
                                 </div>
                             )}
                             <div className="space-y-1.5">
@@ -595,9 +682,7 @@ export default function DocumentForm({ customers, products, series, type, docume
                                     </thead>
                                     <tbody>
                                         {data.items.map((item, index) => {
-                                            const maxQty = type === 'NC' && refInvoice && refInvoice.items[index]
-                                                ? parseFloat(refInvoice.items[index].quantity)
-                                                : undefined;
+                                            const maxQty = maxQuantityFor(index, data.returns_stock);
 
                                             return (
                                                 <ItemRow

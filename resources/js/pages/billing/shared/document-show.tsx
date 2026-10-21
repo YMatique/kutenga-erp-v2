@@ -65,6 +65,7 @@ interface Document {
     series: DocumentSeries | null;
     items: DocumentItem[];
     has_physical_products?: boolean;
+    returns_stock?: boolean;
     created_at: string;
     updated_at: string;
     company?: {
@@ -173,7 +174,10 @@ export default function DocumentShow({
         email: doc.customer_email ?? '',
     });
 
-    const handleConfirm = () => confirmForm.post(confirmRoute);
+    // Uma emissão recusada volta como erro de validação ("error", ou o campo em falta): mostrar o motivo
+    const handleConfirm = () => confirmForm.post(confirmRoute, {
+        onError: (errors) => toast.error(errors.error ?? Object.values(errors)[0] ?? 'Não foi possível emitir o documento.'),
+    });
 
     const handleCancel = () => {
         confirmDelete({
@@ -210,7 +214,8 @@ return;
     const isDraft = doc.status === 'draft';
     const isCancelled = doc.status === 'cancelled';
     const isConfirmed = doc.status === 'confirmed' || doc.status === 'partial';
-    const needsWarehouse = ['FT', 'FR', 'NC', 'GR'].includes(type) && doc.has_physical_products;
+    // Uma nota de crédito só pede armazém se for uma devolução de mercadoria
+    const needsWarehouse = ['FT', 'FR', 'NC', 'GR'].includes(type) && doc.has_physical_products && (type !== 'NC' || doc.returns_stock);
 
     return (
         <>
@@ -256,6 +261,11 @@ return;
                             </span>
                             {doc.series && (
                                 <span className="text-xs text-zinc-400">Série {doc.series.code}</span>
+                            )}
+                            {doc.document_type === 'NC' && (
+                                <span className="text-xs text-zinc-500">
+                                    · {doc.returns_stock ? 'Devolução de mercadoria (repõe stock)' : 'Correção financeira (sem stock)'}
+                                </span>
                             )}
                         </div>
                     </div>
