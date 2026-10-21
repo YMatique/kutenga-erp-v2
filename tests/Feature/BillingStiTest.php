@@ -242,6 +242,7 @@ class BillingStiTest extends TestCase
             'customer_name' => $this->customer->name,
             'customer_nuit' => $this->customer->nuit,
             'document_type' => 'NC',
+            'returns_stock' => true, // devolução de mercadoria: repõe o stock
             'series_id' => $this->series->id,
             'items' => [
                 [

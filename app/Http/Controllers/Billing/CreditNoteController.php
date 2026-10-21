@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Billing\CreditNote;
 use App\Models\Billing\Customer;
 use App\Models\Billing\Document;
+use App\Models\Billing\DocumentItem;
 use App\Models\Billing\DocumentSeries;
 use App\Models\Catalog\Product;
 use App\Models\Inventory\Warehouse;
@@ -85,8 +86,33 @@ class CreditNoteController extends Controller
             'series' => $series,
             'warehouses' => $warehouses,
             'invoices' => $invoices,
+            'returned' => $this->returnedByInvoice($companyId),
             'type' => 'NC',
         ]);
+    }
+
+    /**
+     * Quanto já foi devolvido de cada produto, por fatura, por notas de crédito emitidas: o formulário
+     * mostra com isso o máximo que ainda se pode devolver.
+     *
+     * @return array<int, array<int, float>> id da fatura => [id do produto => quantidade já devolvida]
+     */
+    private function returnedByInvoice(int $companyId): array
+    {
+        return DocumentItem::query()
+            ->join('documents', 'documents.id', '=', 'document_items.document_id')
+            ->where('documents.company_id', $companyId)
+            ->where('documents.document_type', 'NC')
+            ->where('documents.returns_stock', true)
+            ->whereNotIn('documents.status', ['draft', 'cancelled'])
+            ->whereNotNull('documents.referenced_document_id')
+            ->whereNotNull('document_items.product_id')
+            ->groupBy('documents.referenced_document_id', 'document_items.product_id')
+            ->selectRaw('documents.referenced_document_id as invoice_id, document_items.product_id, SUM(document_items.quantity) as qty')
+            ->get()
+            ->groupBy('invoice_id')
+            ->map(fn ($rows) => $rows->mapWithKeys(fn ($row) => [(int) $row->product_id => (float) $row->qty])->all())
+            ->all();
     }
 
     public function store(Request $request)
@@ -105,6 +131,8 @@ class CreditNoteController extends Controller
             'issue_date' => 'required|date',
             'due_date' => 'required|date|after_or_equal:issue_date',
             'notes' => 'nullable|string',
+            // Devolução de mercadoria (repõe stock) ou, por omissão, correção financeira (não mexe no stock)
+            'returns_stock' => 'boolean',
             'items' => 'required|array|min:1',
             'items.*.product_id' => ['nullable', Tenant::exists('products')],
             'items.*.product_name' => 'required|string|max:255',
@@ -172,6 +200,7 @@ class CreditNoteController extends Controller
             'series' => $series,
             'warehouses' => $warehouses,
             'invoices' => $invoices,
+            'returned' => $this->returnedByInvoice($companyId),
             'type' => 'NC',
         ]);
     }
@@ -191,6 +220,8 @@ class CreditNoteController extends Controller
             'issue_date' => 'required|date',
             'due_date' => 'required|date|after_or_equal:issue_date',
             'notes' => 'nullable|string',
+            // Devolução de mercadoria (repõe stock) ou, por omissão, correção financeira (não mexe no stock)
+            'returns_stock' => 'boolean',
             'items' => 'required|array|min:1',
             'items.*.product_id' => ['nullable', Tenant::exists('products')],
             'items.*.product_name' => 'required|string|max:255',
@@ -213,7 +244,8 @@ class CreditNoteController extends Controller
         $companyId = $request->user()->company_id;
         $note = CreditNote::where('company_id', $companyId)->findOrFail($id);
 
-        $hasPhysicalProducts = $note->has_physical_products;
+        // O armazém só é preciso se a nota devolver mercadoria com controlo de stock
+        $hasPhysicalProducts = $note->requiresWarehouse();
 
         $validated = $request->validate([
             'warehouse_id' => $hasPhysicalProducts ? ['required', Tenant::exists('warehouses')] : ['nullable', Tenant::exists('warehouses')],
@@ -226,7 +258,9 @@ class CreditNoteController extends Controller
             }
             $this->billingService->confirmAndEmit($note->id, $warehouse);
 
-            return redirect()->back()->with('success', 'Nota de Crédito emitida oficialmente e stock atualizado!');
+            return redirect()->back()->with('success', $note->returns_stock
+                ? 'Nota de Crédito emitida oficialmente e stock atualizado!'
+                : 'Nota de Crédito emitida oficialmente!');
         } catch (\Exception $e) {
             return redirect()->back()->withErrors(['error' => $e->getMessage()]);
         }

@@ -82,6 +82,8 @@ class BillingService
                 'due_date' => $payload['due_date'] ?? $this->businessToday(),
                 'notes' => $payload['notes'] ?? null,
                 'referenced_document_id' => $payload['referenced_document_id'] ?? null,
+                // Só as notas de crédito escolhem se devolvem mercadoria; por omissão é uma correção financeira
+                'returns_stock' => ($payload['document_type'] ?? null) === 'NC' && ! empty($payload['returns_stock']),
                 'created_by' => Auth::id(),
             ]);
 
@@ -230,11 +232,16 @@ class BillingService
                     throw new BusinessRuleException('O documento retificado deve estar emitido (Confirmado ou Pago).');
                 }
 
+                // Uma devolução de mercadoria não pode ser maior do que foi faturado, produto a produto
+                if ($document->document_type === 'NC' && $document->returns_stock) {
+                    $this->assertReturnWithinInvoice($document, $referencedDoc);
+                }
+
                 // Para Nota de Crédito (NC), validar valor máximo acumulado
                 if ($document->document_type === 'NC') {
                     $alreadyCredited = Document::where('referenced_document_id', $referencedDoc->id)
                         ->where('document_type', 'NC')
-                        ->where('status', '!=', 'cancelled')
+                        ->whereNotIn('status', ['draft', 'cancelled'])
                         ->where('id', '!=', $document->id)
                         ->sum('grand_total');
 
@@ -277,7 +284,7 @@ class BillingService
             if ($warehouse) {
                 $document->processStock($this->stockService, $warehouse);
             } else {
-                if ($document->has_physical_products && in_array($document->document_type, ['FT', 'FR', 'NC', 'GR'])) {
+                if ($document->requiresWarehouse()) {
                     throw new BusinessRuleException('Um armazém de saída/entrada é obrigatório para confirmar este documento, pois contém itens físicos.');
                 }
             }
@@ -287,6 +294,53 @@ class BillingService
 
             return $document->load('items');
         });
+    }
+
+    /**
+     * Uma nota de crédito que devolve mercadoria só pode devolver, de cada produto com controlo de stock,
+     * o que a fatura tem menos o que as outras notas de crédito já devolveram.
+     */
+    private function assertReturnWithinInvoice(Document $creditNote, Document $invoice): void
+    {
+        $creditNote->loadMissing('items');
+
+        $invoiced = DocumentItem::where('document_id', $invoice->id)
+            ->whereNotNull('product_id')
+            ->groupBy('product_id')
+            ->selectRaw('product_id, SUM(quantity) as qty')
+            ->pluck('qty', 'product_id');
+
+        $returned = DocumentItem::query()
+            ->join('documents', 'documents.id', '=', 'document_items.document_id')
+            ->where('documents.referenced_document_id', $invoice->id)
+            ->where('documents.document_type', 'NC')
+            ->where('documents.returns_stock', true)
+            ->whereNotIn('documents.status', ['draft', 'cancelled'])
+            ->where('documents.id', '!=', $creditNote->id)
+            ->whereNotNull('document_items.product_id')
+            ->groupBy('document_items.product_id')
+            ->selectRaw('document_items.product_id, SUM(document_items.quantity) as qty')
+            ->pluck('qty', 'product_id');
+
+        foreach ($creditNote->items->whereNotNull('product_id')->groupBy('product_id') as $productId => $lines) {
+            $product = Product::find($productId);
+
+            if (! $product?->track_stock) {
+                continue;
+            }
+
+            $quantity = (float) $lines->sum('quantity');
+            $sold = (float) ($invoiced[$productId] ?? 0);
+            $alreadyReturned = (float) ($returned[$productId] ?? 0);
+
+            if ($quantity > $sold - $alreadyReturned + 0.0005) {
+                throw new BusinessRuleException(
+                    $sold <= 0
+                        ? "{$product->name} não consta da fatura {$invoice->document_number}, por isso não pode ser devolvido."
+                        : "Não pode devolver {$quantity} de {$product->name}: a fatura {$invoice->document_number} tem {$sold} e já foram devolvidos {$alreadyReturned}."
+                );
+            }
+        }
     }
 
     /**
@@ -510,6 +564,7 @@ class BillingService
                 'due_date' => $payload['due_date'] ?? $document->due_date,
                 'notes' => $payload['notes'] ?? null,
                 'referenced_document_id' => $payload['referenced_document_id'] ?? null,
+                'returns_stock' => $document->document_type === 'NC' && ! empty($payload['returns_stock']),
             ]);
 
             // Limpa os itens antigos e insere os novos

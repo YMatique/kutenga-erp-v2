@@ -18,8 +18,18 @@ class CreditNote extends Document
         return 'none';
     }
 
+    /** Uma correção financeira (preço, desconto, erro) não mexe no stock, por isso não pede armazém. */
+    public function requiresWarehouse(): bool
+    {
+        return $this->returns_stock && parent::requiresWarehouse();
+    }
+
     public function processStock(StockService $stockService, Warehouse $warehouse): void
     {
+        if (! $this->returns_stock) {
+            return;
+        }
+
         // Devolução: dá entrada de stock de volta ao armazém
         foreach ($this->items as $item) {
             if ($item->product_id) {
@@ -48,6 +58,10 @@ class CreditNote extends Document
 
     public function reverseStock(StockService $stockService, Warehouse $warehouse): void
     {
+        if (! $this->returns_stock) {
+            return;
+        }
+
         foreach ($this->items as $item) {
             if ($item->product_id) {
                 $product = Product::findOrFail($item->product_id);

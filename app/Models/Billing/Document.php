@@ -101,6 +101,7 @@ class Document extends Model
         'source_module',
         'notes',
         'referenced_document_id',
+        'returns_stock',
         'pos_shift_id',
         'created_by',
         'updated_by',
@@ -116,6 +117,7 @@ class Document extends Model
         'discount_total' => 'decimal:2',
         'grand_total' => 'decimal:2',
         'exchange_rate' => 'decimal:6',
+        'returns_stock' => 'boolean',
     ];
 
     /** Página de detalhe do documento, conforme o tipo (cada tipo tem o seu módulo). */
@@ -131,6 +133,15 @@ class Document extends Model
         };
 
         return "/billing/{$section}/{$this->id}";
+    }
+
+    /**
+     * Se emitir este documento move stock e por isso exige escolher o armazém: os documentos de venda
+     * e de remessa com produtos que controlam stock. Uma nota de crédito só o faz se devolver mercadoria.
+     */
+    public function requiresWarehouse(): bool
+    {
+        return in_array($this->document_type, ['FT', 'FR', 'NC', 'GR'], true) && $this->has_physical_products;
     }
 
     public function getHasPhysicalProductsAttribute(): bool
