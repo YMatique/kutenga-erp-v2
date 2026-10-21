@@ -168,6 +168,8 @@ class InventoryDashboardController extends Controller
                 'transfers_pending' => $transfers('pending')->count(),
                 'transfers_approved' => $transfers('approved')->count(),
                 'transfers_in_transit' => $transfers('in_transit')->count(),
+                'transfers_delayed' => $transfers('in_transit')->where('shipped_at', '<=', now()->subDays(max(1, (int) config('inventory.transit_alert_days'))))->count(),
+                'transit_alert_days' => max(1, (int) config('inventory.transit_alert_days')),
                 'adjustments_draft' => StockAdjustment::where('company_id', $companyId)->where('status', 'draft')
                     ->when($warehouseId, fn ($q) => $q->where('warehouse_id', $warehouseId))->count(),
                 'closings_open' => InventoryClosing::where('company_id', $companyId)->where('status', 'draft')

@@ -90,7 +90,23 @@ class StockTransferService
             }
 
             $locked->update(['status' => 'cancelled']);
+            $this->resolveNotifications($locked);
         });
+    }
+
+    /**
+     * Dá como lidos os avisos de uma transferência que já não precisa de atenção (recebida ou cancelada):
+     * o "recebida em parte" e o "em trânsito há muito tempo".
+     *
+     * @param  array<int, string>  $types
+     */
+    private function resolveNotifications(StockTransfer $transfer, array $types = ['transfer_partial', 'transfer_overdue']): void
+    {
+        SystemNotification::where('company_id', $transfer->company_id)
+            ->whereIn('type', $types)
+            ->where('link', "/inventory/transfers/{$transfer->id}")
+            ->where('is_read', false)
+            ->update(['is_read' => true]);
     }
 
     /**
@@ -244,6 +260,23 @@ class StockTransferService
 
             if (! $stillOnTheWay) {
                 $locked->update(['status' => 'completed', 'received_at' => now(), 'received_by' => Auth::id()]);
+                $this->resolveNotifications($locked);
+            } else {
+                // Só um aviso de "recebida em parte" de cada vez: o novo substitui o anterior
+                $this->resolveNotifications($locked, ['transfer_partial']);
+
+                $pending = $locked->items->filter(fn ($item) => $item->remaining > 0)
+                    ->map(fn ($item) => "{$item->product->name}: faltam {$item->remaining}")
+                    ->implode('; ');
+
+                SystemNotification::create([
+                    'company_id' => $locked->company_id,
+                    'type' => 'transfer_partial',
+                    'title' => 'Transferência recebida em parte',
+                    'message' => "A transferência #{$locked->id} chegou em parte a {$locked->toWarehouse->name} e ainda tem mercadoria a caminho: {$pending}.",
+                    'link' => "/inventory/transfers/{$locked->id}",
+                    'is_read' => false,
+                ]);
             }
 
             if ($closed) {

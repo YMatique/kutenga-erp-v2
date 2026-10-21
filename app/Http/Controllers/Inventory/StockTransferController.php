@@ -58,6 +58,7 @@ class StockTransferController extends Controller
             'transfers' => $transfers,
             'filters' => $request->only(['status', 'search']),
             'can' => $this->abilities(),
+            'transit_alert_days' => max(1, (int) config('inventory.transit_alert_days')),
         ]);
     }
 
@@ -154,6 +155,7 @@ class StockTransferController extends Controller
         return Inertia::render('inventory/transfers/show', [
             'transfer' => $transfer,
             'can' => $this->abilities(),
+            'transit_alert_days' => max(1, (int) config('inventory.transit_alert_days')),
         ]);
     }
 

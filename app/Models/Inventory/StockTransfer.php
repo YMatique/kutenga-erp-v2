@@ -40,6 +40,18 @@ class StockTransfer extends Model
         'received_at' => 'datetime',
     ];
 
+    protected $appends = ['days_in_transit'];
+
+    /** Dias inteiros desde o envio, enquanto a transferência segue em trânsito; null nos outros estados. */
+    public function getDaysInTransitAttribute(): ?int
+    {
+        if ($this->status !== 'in_transit' || ! $this->shipped_at) {
+            return null;
+        }
+
+        return max(0, intdiv(now()->diffInSeconds($this->shipped_at, true), 86400));
+    }
+
     public function items(): HasMany
     {
         return $this->hasMany(StockTransferItem::class);
