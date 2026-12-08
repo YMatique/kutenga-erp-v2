@@ -14,7 +14,8 @@ use Spatie\Permission\Models\Role;
  * Empresas, filiais e utilizadores de demonstração.
  *
  * Duas empresas com planos diferentes, para testar o isolamento multi-empresa
- * e os limites de subscrição. Todos os utilizadores usam a password "password".
+ * e os limites de subscrição. Em desenvolvimento, todos os utilizadores usam
+ * a password "password". O agregador de produção fornece passwords aleatórias.
  */
 class DemoCompanySeeder extends Seeder
 {
@@ -23,6 +24,9 @@ class DemoCompanySeeder extends Seeder
     public const NUIT_NOVA_ESPERANCA = '400987654';
 
     public const PASSWORD = 'password';
+
+    /** @var array<string, string> Credenciais efémeras, apenas durante o processo de seed. */
+    private static array $passwords = [];
 
     /**
      * Identificadores externos fixos: permitem testar a API de subscrições
@@ -87,6 +91,25 @@ class DemoCompanySeeder extends Seeder
         ];
     }
 
+    /** @param array<string, string> $passwords */
+    public static function usePasswords(array $passwords): void
+    {
+        self::$passwords = $passwords;
+    }
+
+    public static function clearPasswords(): void
+    {
+        self::$passwords = [];
+    }
+
+    /** @return array<int, string> */
+    public static function demoUserEmails(): array
+    {
+        return collect(self::companies())
+            ->flatMap(fn (array $data) => array_column($data['users'], 'email'))
+            ->all();
+    }
+
     /** @return Collection<int, Company> */
     public static function demoCompanies()
     {
@@ -95,6 +118,8 @@ class DemoCompanySeeder extends Seeder
 
     public function run(): void
     {
+        DemoDataSeeder::assertAuthorizedChildSeeder();
+
         // O papel "owner" é atribuído por nome (Gate::before) e o nome é único por guard.
         Role::findOrCreate('owner', 'web');
 
@@ -127,7 +152,7 @@ class DemoCompanySeeder extends Seeder
                     ['email' => $row['email']],
                     [
                         'name' => $row['name'],
-                        'password' => Hash::make(self::PASSWORD),
+                        'password' => Hash::make(self::$passwords[$row['email']] ?? self::PASSWORD),
                         'company_id' => $company->id,
                         'branch_id' => $branches[$row['branch']]->id,
                         'status' => 'active',

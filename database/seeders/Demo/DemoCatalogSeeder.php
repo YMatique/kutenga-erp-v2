@@ -109,6 +109,8 @@ class DemoCatalogSeeder extends Seeder
 
     public function run(): void
     {
+        DemoDataSeeder::assertAuthorizedChildSeeder();
+
         foreach (DemoCompanySeeder::demoCompanies() as $company) {
             $this->seedCompany($company, self::PRODUCT_LIMIT[$company->nuit] ?? null);
         }

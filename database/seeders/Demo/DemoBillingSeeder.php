@@ -39,6 +39,8 @@ class DemoBillingSeeder extends Seeder
 
     public function run(): void
     {
+        DemoDataSeeder::assertAuthorizedChildSeeder();
+
         foreach (DemoCompanySeeder::demoCompanies() as $company) {
             $ownerId = User::where('company_id', $company->id)->role('owner')->value('id');
 

@@ -49,6 +49,8 @@ class DemoInventorySeeder extends Seeder
 
     public function run(): void
     {
+        DemoDataSeeder::assertAuthorizedChildSeeder();
+
         foreach (DemoCompanySeeder::demoCompanies() as $company) {
             $this->seedCompany($company);
         }

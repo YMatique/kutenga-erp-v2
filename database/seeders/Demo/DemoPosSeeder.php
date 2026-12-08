@@ -46,6 +46,8 @@ class DemoPosSeeder extends Seeder
 
     public function run(): void
     {
+        DemoDataSeeder::assertAuthorizedChildSeeder();
+
         foreach (DemoCompanySeeder::demoCompanies() as $company) {
             foreach (self::registers()[$company->nuit] ?? [] as $data) {
                 $branchId = Branch::where('company_id', $company->id)->where('code', $data['branch'])->value('id');
