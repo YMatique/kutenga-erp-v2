@@ -6,14 +6,19 @@ use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use RuntimeException;
 
 class SuperAdminSeeder extends Seeder
 {
     public function run(): void
     {
-        $email = env('SUPER_ADMIN_EMAIL', 'superadmin@kutenga.app');
-        $password = env('SUPER_ADMIN_PASSWORD');
+        $email = config('super-admin.email');
+        $password = config('super-admin.password');
         $generated = false;
+
+        if (! is_string($email) || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            throw new RuntimeException('SUPER_ADMIN_EMAIL tem de conter um endereço de email válido.');
+        }
 
         $existing = User::where('email', $email)->first();
 
